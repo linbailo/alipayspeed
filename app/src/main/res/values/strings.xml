@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">极速支付宝</string>
+    <string name="module_desc">极速支付宝：强制开启支付宝极速模式</string>
+    <string name="ui_title">吱口令红包·自动领取</string>
+    <string name="token_hint">吱口令文本（修改后保存，定时任务会使用）</string>
+    <string name="btn_run">立即执行</string>
+    <string name="btn_ping">测试连接</string>
+    <string name="btn_schedule">重排定时</string>
+    <string name="btn_exact">精确闹钟</string>
+    <string name="btn_battery">电池优化</string>
+    <string name="btn_clear">清空日志</string>
+    <string name="log_title">运行日志</string>
+</resources>
