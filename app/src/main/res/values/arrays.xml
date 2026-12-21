@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- LSPosed 管理器读取此推荐作用域，启用模块时默认勾选支付宝 -->
+    <string-array name="xposed_scope">
+        <item>com.eg.android.AlipayGphone</item>
+    </string-array>
+</resources>
