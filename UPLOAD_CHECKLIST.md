@@ -2,8 +2,8 @@
 
 - [ ] 公开源码仓库已创建，根目录包含 `README.md`、`SUMMARY`、`SOURCE_URL`、`LICENSE`
 - [x] `SOURCE_URL` 已填：https://github.com/linbailo/alipayspeed
-- [ ] GitHub Release tag：`4-1.3`（versionCode-versionName）
-- [ ] Release 附件：`TokClaimLSP-1.3-20261221-release.apk`
+- [x] GitHub Release tag：`4-1.3`（versionCode-versionName）
+- [x] Release 附件：`TokClaimLSP-1.3-20261221-release.apk`
 - [ ] 包名：`com.dsh.tokclaim`
 - [ ] 到 https://modules.lsposed.org/submission/ 提交包名
 - [ ] 确认模块仓库的 README/SUMMARY 与实际功能一致
