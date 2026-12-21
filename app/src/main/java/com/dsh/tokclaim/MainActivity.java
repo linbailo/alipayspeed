@@ -15,6 +15,7 @@ public final class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        LogStore.migrateSimplifyDefault(this);
         web = new WebView(this);
         web.setBackgroundColor(Color.parseColor("#0A0E13"));
         WebSettings s = web.getSettings();
@@ -34,9 +35,10 @@ public final class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
-        // 打开 App 是重排 App 侧滚动闹钟最自然的时机
-        AppAlarm.reschedule(this);
+        // 定时任务已删除：打开 App 时只清理旧版本留下的闹钟。
+        AppAlarm.cancelAll(this);
         WakeSender.sendSpeed(this, LogStore.isSpeedEnabled(this));
+        WakeSender.sendSimplify(this, LogStore.isSimplifyEnabled(this));
         if (web != null) {
             web.evaluateJavascript("window.TC_onResume && window.TC_onResume();", null);
         }

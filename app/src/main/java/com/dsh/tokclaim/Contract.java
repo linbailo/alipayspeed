@@ -10,6 +10,7 @@ public final class Contract {
     public static final String ACTION_WAKE = "com.dsh.tokclaim.ACTION_WAKE";
     public static final String ACTION_RUN = "com.dsh.tokclaim.ACTION_RUN";
     public static final String ACTION_SPEED = "com.dsh.tokclaim.ACTION_SPEED";
+    public static final String ACTION_SIMPLIFY = "com.dsh.tokclaim.ACTION_SIMPLIFY";
     public static final String ACTION_PING = "com.dsh.tokclaim.ACTION_PING";
     public static final String ACTION_LOG = "com.dsh.tokclaim.ACTION_LOG";
     public static final String ACTION_ALARM = "com.dsh.tokclaim.ACTION_ALARM";
@@ -29,6 +30,8 @@ public final class Contract {
     public static final String PREF_LAST_HOOK = "last_hook";
     public static final String PREF_SPEED_ENABLED = "speed_enabled";
     public static final String SPEED_PREFS = "tokclaim_speed";
+    public static final String PREF_SIMPLIFY_ENABLED = "simplify_enabled";
+    public static final String SIMPLIFY_PREFS = "tokclaim_simplify";
     public static final String LOG_FILE = "tokclaim.log";
 
     // 与已在本机 LSPilot 测试通过的 TokClaimHook 一致

@@ -115,6 +115,28 @@ public final class LogStore {
         prefs.edit().putBoolean(Contract.PREF_SPEED_ENABLED, enabled).apply();
     }
 
+    public static void migrateSimplifyDefault(Context context) {
+        try {
+            SharedPreferences prefs = context.getSharedPreferences(
+                    Contract.PREFS, Context.MODE_PRIVATE);
+            if (!prefs.getBoolean("simplify_migrated_1_5", false)) {
+                prefs.edit().putBoolean(Contract.PREF_SIMPLIFY_ENABLED, true)
+                        .putBoolean("simplify_migrated_1_5", true).apply();
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    public static boolean isSimplifyEnabled(Context context) {
+        SharedPreferences prefs = context.getSharedPreferences(Contract.PREFS, Context.MODE_PRIVATE);
+        return prefs.getBoolean(Contract.PREF_SIMPLIFY_ENABLED, true);
+    }
+
+    public static void setSimplifyEnabled(Context context, boolean enabled) {
+        SharedPreferences prefs = context.getSharedPreferences(Contract.PREFS, Context.MODE_PRIVATE);
+        prefs.edit().putBoolean(Contract.PREF_SIMPLIFY_ENABLED, enabled).apply();
+    }
+
     private static String readFile(File file) {
         if (!file.exists()) {
             return "";

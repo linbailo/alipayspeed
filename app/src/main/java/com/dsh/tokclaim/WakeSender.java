@@ -72,6 +72,42 @@ public final class WakeSender {
         }
     }
 
+    public static boolean sendSimplify(Context context, boolean enabled) {
+        try {
+            Intent base = new Intent(Contract.ACTION_SIMPLIFY);
+            base.addFlags(Intent.FLAG_INCLUDE_STOPPED_PACKAGES);
+            base.putExtra(Contract.EXTRA_ENABLED, enabled);
+            base.putExtra(Contract.EXTRA_HANDSHAKE, Contract.HANDSHAKE);
+            base.putExtra(Contract.EXTRA_NONCE, nonce());
+            return sendToReceivers(context, base);
+        } catch (Throwable t) {
+            LogStore.append(context, "[simplify] 发送简洁模式设置失败：" + t);
+            return false;
+        }
+    }
+
+    /**
+     * 参考 BYD 的 bringWechatToFront，把支付宝拉起到前台/启动进程。
+     * 背景启动 Activity 可能被 ROM 拦截，所以 AppAlarm 里还同时排了一个
+     * 直接指向支付宝启动 Activity 的 AlarmManager PendingIntent。
+     */
+    public static boolean bringAlipayToFront(Context context) {
+        try {
+            Intent launch = context.getPackageManager()
+                    .getLaunchIntentForPackage(Contract.ALIPAY_PACKAGE);
+            if (launch == null) {
+                return false;
+            }
+            launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
+                    | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
+            context.startActivity(launch);
+            return true;
+        } catch (Throwable t) {
+            LogStore.append(context, "[alarm] 拉起支付宝 Activity 失败：" + t);
+            return false;
+        }
+    }
+
     public static void sendPing(Context context) {
         try {
             Intent base = new Intent(Contract.ACTION_PING);

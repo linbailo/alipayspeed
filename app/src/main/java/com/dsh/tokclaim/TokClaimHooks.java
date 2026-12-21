@@ -46,17 +46,18 @@ public final class TokClaimHooks {
     private static String sLastWakeNonce = "";
     private static String sLastPingNonce = "";
     private static String sLastSpeedNonce = "";
+    private static String sLastSimplifyNonce = "";
     private static final AtomicBoolean sRunning = new AtomicBoolean(false);
 
     /*
      * 定时心跳，参考 byd-lsp 的 SignScheduler：
      * - 进程启动后 8 秒先检查一次（启动补签）；
      * - 之后每 60 秒检查一次；
-     * - 定时点 01:00 / 07:00，只取今天已经过的最晚一个；
+     * - 定时点 01:00 / 07:00 / 16:00 / 22:00，只取今天已经过的最晚一个；
      * - 失败按 1/3/10/30/60 分钟退避，重试窗口 1 小时；
      * - 进程被杀后 App 侧 AppAlarm 到点会再来唤醒。
      */
-    private static final int[] SCHEDULE_SLOTS = {1, 7};
+    private static final int[] SCHEDULE_SLOTS = {1, 7, 16, 22};
     private static final long SCHED_TICK_MS = 60_000L;
     private static final long SCHED_FIRST_TICK_MS = 8_000L;
     private static final long[] RETRY_MINUTES = {1, 3, 10, 30, 60};
@@ -64,9 +65,13 @@ public final class TokClaimHooks {
     private static final int MAX_TRIES = 12;
     private static final String SCHED_PREFS = "tokclaim_hook_sched";
     private static final String TOKEN_PREFS = "tokclaim_hook_token";
+    private static final String DAILY_PREFS = "tokclaim_daily";
     private static volatile Handler sSchedHandler;
     private static boolean sSchedStarted = false;
     private static volatile boolean sSchedWaiting = false;
+    private static volatile String sObservedUid = "";
+    private static volatile boolean sRetryAfterRun = false;
+    private static String sRetrySource = "account";
 
     private static boolean sPendingScheduled = false;
     private static int sPendingSlot = -1;
@@ -98,6 +103,12 @@ public final class TokClaimHooks {
             log("[speed] 极速模式加载异常：" + t);
         }
         try {
+            SimplifyMode.attach(context);
+        } catch (Throwable t) {
+            XposedBridge.log(TAG + " simplify attach: " + t);
+            log("[simplify] 简洁模式挂载异常：" + t);
+        }
+        try {
             installRpcHook();
         } catch (Throwable t) {
             XposedBridge.log(TAG + " rpc hook: " + t);
@@ -109,8 +120,147 @@ public final class TokClaimHooks {
             XposedBridge.log(TAG + " receiver hooks: " + t);
             log("[hook] 安装唤醒 Hook 失败：" + t);
         }
-        log("[hook] 已加载（支付宝主进程，版本 " + sHostVersion + "），等待 01:00/07:00 或手动唤醒");
-        startScheduler();
+        log("[hook] 已加载（支付宝主进程，版本 " + sHostVersion + "），打开支付宝/切换账号时自动执行");
+        hookAccountSwitch();
+        // 等支付宝启动完成、登录态/RPC 就绪后再试，避免在 Application.attach 太早。
+        new Handler(Looper.getMainLooper()).postDelayed(new Runnable() {
+            @Override
+            public void run() {
+                requestDailyClaim("open");
+            }
+        }, 3000L);
+    }
+
+    /**
+     * 打开支付宝 / 切换账号自动领取一次；今日该账号已经成功则跳过。
+     * 成功码：00104063、00104058，另保留原有 success=true / 00100000。
+     */
+    /** 首页回到前台时也触发一次（覆盖支付宝进程未被杀、只是切回前台的情况）。 */
+    public static void onAlipayOpen() {
+        if (sContext == null) {
+            return;
+        }
+        requestDailyClaim("open");
+    }
+
+    private static void requestDailyClaim(String source) {
+        synchronized (sClaimLock) {
+            if (sRunning.get()) {
+                sRetryAfterRun = true;
+                sRetrySource = source;
+                log("[claim] 领取进行中，稍后再补 " + source);
+                return;
+            }
+            if (sPending) {
+                log("[claim] 已有待执行领取，忽略 " + source);
+                return;
+            }
+            sPendingToken = getScheduledToken();
+            sPendingSource = source;
+            sPendingScheduled = false;
+            sPendingSlot = -1;
+            sPendingDate = "";
+            sPendingTries = 0;
+            sPending = true;
+        }
+        log("[claim] 触发自动领取 source=" + source);
+        maybeStartClaim();
+    }
+
+    /**
+     * 被动观察支付宝自己调用 getUserId，账号变化时触发一次领取。
+     * 不主动调用 getUserId，避免 v1.12 换号检测白屏那种在 Tab 构建期间触发问题。
+     */
+    private static void hookAccountSwitch() {
+        String[] classes = {
+                "com.alipay.mobile.quinox.splash.loginguide.utils.CommonUtils",
+                "com.alipay.mobile.tablauncher.util.TLCommonUtils"
+        };
+        for (String name : classes) {
+            try {
+                Class<?> cls = XposedHelpers.findClassIfExists(name, sHostLoader);
+                if (cls == null) {
+                    continue;
+                }
+                XposedBridge.hookAllMethods(cls, "getUserId", new XC_MethodHook() {
+                    @Override
+                    protected void afterHookedMethod(MethodHookParam param) {
+                        try {
+                            Object v = param.getResult();
+                            if (v == null) {
+                                return;
+                            }
+                            String uid = String.valueOf(v);
+                            if (TextUtils.isEmpty(uid)) {
+                                return;
+                            }
+                            boolean changed = false;
+                            synchronized (sClaimLock) {
+                                if (sObservedUid.isEmpty()) {
+                                    sObservedUid = uid;
+                                    return;
+                                }
+                                if (!uid.equals(sObservedUid)) {
+                                    sObservedUid = uid;
+                                    changed = true;
+                                }
+                            }
+                            if (changed) {
+                                log("[hook] 检测到支付宝切换账号 uid=" + uid);
+                                new Handler(Looper.getMainLooper()).postDelayed(new Runnable() {
+                                    @Override
+                                    public void run() {
+                                        requestDailyClaim("account");
+                                    }
+                                }, 1500L);
+                            }
+                        } catch (Throwable t) {
+                            XposedBridge.log(TAG + " account switch: " + t);
+                        }
+                    }
+                });
+            } catch (Throwable t) {
+                XposedBridge.log(TAG + " hook getUserId " + name + ": " + t);
+            }
+        }
+    }
+
+    private static boolean isSuccessToday(String uid) {
+        if (TextUtils.isEmpty(uid) || sContext == null) {
+            return false;
+        }
+        try {
+            SharedPreferences p = sContext.getSharedPreferences(DAILY_PREFS,
+                    Context.MODE_PRIVATE);
+            String day = dayKey(Calendar.getInstance());
+            if (!day.equals(p.getString("day", ""))) {
+                return false;
+            }
+            String uids = p.getString("uids", "");
+            return ("," + uids + ",").contains("," + uid + ",");
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    private static void markSuccessToday(String uid) {
+        if (TextUtils.isEmpty(uid) || sContext == null) {
+            return;
+        }
+        try {
+            SharedPreferences p = sContext.getSharedPreferences(DAILY_PREFS,
+                    Context.MODE_PRIVATE);
+            String day = dayKey(Calendar.getInstance());
+            String uids = p.getString("uids", "");
+            if (!day.equals(p.getString("day", ""))) {
+                uids = "";
+            }
+            if (!("," + uids + ",").contains("," + uid + ",")) {
+                uids = uids.isEmpty() ? uid : (uids + "," + uid);
+            }
+            p.edit().putString("day", day).putString("uids", uids).apply();
+        } catch (Throwable ignored) {
+        }
     }
 
     private static void installRpcHook() {
@@ -212,6 +362,7 @@ public final class TokClaimHooks {
         if (!Contract.ACTION_WAKE.equals(action)
                 && !Contract.ACTION_RUN.equals(action)
                 && !Contract.ACTION_SPEED.equals(action)
+                && !Contract.ACTION_SIMPLIFY.equals(action)
                 && !Contract.ACTION_PING.equals(action)) {
             return;
         }
@@ -234,6 +385,23 @@ public final class TokClaimHooks {
             if (old != enabled) {
                 log("[speed] 极速模式设置已同步：" + (enabled ? "开" : "关")
                         + "（重启支付宝后生效）");
+            }
+            return;
+        }
+        if (Contract.ACTION_SIMPLIFY.equals(action)) {
+            if (nonce != null) {
+                synchronized (sClaimLock) {
+                    if (nonce.equals(sLastSimplifyNonce)) {
+                        return;
+                    }
+                    sLastSimplifyNonce = nonce;
+                }
+            }
+            boolean enabled = intent.getBooleanExtra(Contract.EXTRA_ENABLED, false);
+            boolean old = SimplifyMode.isEnabled(sContext);
+            SimplifyMode.setEnabled(sContext, enabled);
+            if (old != enabled) {
+                log("[simplify] 简洁模式设置已同步：" + (enabled ? "开" : "关"));
             }
             return;
         }
@@ -283,10 +451,8 @@ public final class TokClaimHooks {
             maybeStartClaim();
             return;
         }
-        // ACTION_WAKE：只负责把支付宝拉起来并通知心跳检查，不直接领取。
-        // 这样 App 闹钟、模块启动补签、失败退避都走同一个心跳入口，不会重复触发。
-        log("[hook] 收到后台唤醒 source=" + source);
-        schedulerWake();
+        // 旧定时链路的 ACTION_WAKE 已废弃；只在打开支付宝或切换账号时触发。
+        log("[hook] 收到旧后台唤醒 source=" + source + "（定时任务已删除，忽略）");
     }
 
     private static void startScheduler() {
@@ -312,7 +478,7 @@ public final class TokClaimHooks {
                     }
                 }
             }, SCHED_FIRST_TICK_MS);
-            log("[scheduler] 定时心跳已启动：每天 01:00 / 07:00（启动补签 + 失败退避）");
+            log("[scheduler] 定时心跳已启动：每天 01:00 / 07:00 / 16:00 / 22:00（各定时点独立；到点继续执行，启动补签 + 失败退避）");
         } catch (Throwable t) {
             XposedBridge.log(TAG + " start scheduler: " + t);
             log("[scheduler] 启动失败：" + t);
@@ -461,6 +627,16 @@ public final class TokClaimHooks {
                     handleClaimResult(sClaimSuccess, sClaimRetryable, sClaimReason,
                             scheduled, slot, date, tries);
                     sRunning.set(false);
+                    boolean retry;
+                    String retrySource;
+                    synchronized (sClaimLock) {
+                        retry = sRetryAfterRun;
+                        sRetryAfterRun = false;
+                        retrySource = sRetrySource;
+                    }
+                    if (retry) {
+                        requestDailyClaim(retrySource);
+                    }
                     maybeStartClaim();
                 }
             }
@@ -471,7 +647,7 @@ public final class TokClaimHooks {
     private static void handleClaimResult(boolean success, boolean retryable, String reason,
                                           boolean scheduled, int slot, String date, int tries) {
         if (!scheduled) {
-            log("[claim] 手动执行结果：" + (success ? "成功" : "失败")
+            log("[claim] 本次执行结果：" + (success ? "成功" : "失败")
                     + (TextUtils.isEmpty(reason) ? "" : "（" + reason + "）"));
             return;
         }
@@ -624,6 +800,20 @@ public final class TokClaimHooks {
                 log("[claim] 取 uid err " + t);
             }
             log("[claim] 当前登录 uid = " + uid);
+            if (!TextUtils.isEmpty(uid)) {
+                synchronized (sClaimLock) {
+                    if (sObservedUid.isEmpty()) {
+                        sObservedUid = uid;
+                    }
+                }
+                if (isSuccessToday(uid)) {
+                    sClaimSuccess = true;
+                    sClaimRetryable = false;
+                    sClaimReason = "今日已成功";
+                    log("[claim] 今日已成功（uid=" + uid + "），跳过自动领取");
+                    return;
+                }
+            }
 
             Class<?> searchCls = Class.forName(
                     "com.alipay.nxsearch.biz.service.impl.search.NxSearchHybridSearchFacade",
@@ -778,6 +968,10 @@ public final class TokClaimHooks {
                     Contract.OPS_CLAIM, body);
             log("[claim] 领取 RESP = " + claimResp);
             classifyClaimResponse(claimResp);
+            if (sClaimSuccess && !TextUtils.isEmpty(uid)) {
+                markSuccessToday(uid);
+                log("[claim] 今日成功已记录 uid=" + uid);
+            }
             log("[claim] ==== 本次领取流程结束 ====");
         } catch (Throwable t) {
             sClaimSuccess = false;
@@ -798,7 +992,10 @@ public final class TokClaimHooks {
             JSONObject jo = new JSONObject(String.valueOf(claimResp));
             String code = jo.optString("errorCode", "");
             String msg = jo.optString("errorMsg", "");
-            boolean ok = jo.optBoolean("success", false) || "00100000".equals(code);
+            boolean ok = jo.optBoolean("success", false)
+                    || "00100000".equals(code)
+                    || "00104063".equals(code)
+                    || "00104058".equals(code);
             sClaimSuccess = ok;
             sClaimRetryable = !ok && !isBusinessError(code);
             sClaimReason = TextUtils.isEmpty(msg) ? code : (msg + (TextUtils.isEmpty(code) ? "" : "(" + code + ")"));

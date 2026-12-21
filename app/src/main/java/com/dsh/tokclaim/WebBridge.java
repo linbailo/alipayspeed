@@ -27,7 +27,7 @@ public final class WebBridge {
             JSONObject o = new JSONObject();
             long hookAt = LogStore.getLastHook(app);
             String log = LogStore.read(app);
-            o.put("version", "1.1");
+            o.put("version", "2.0");
             o.put("hookLast", hookAt);
             o.put("hookLastText", hookAt <= 0 ? "" : fmt(hookAt));
             o.put("hookOnline", hookAt > 0
@@ -37,6 +37,7 @@ public final class WebBridge {
             o.put("exact", AppAlarm.canExact(app));
             o.put("lastAlarm", AppAlarm.lastState(app));
             o.put("speedEnabled", LogStore.isSpeedEnabled(app));
+            o.put("simplifyEnabled", LogStore.isSimplifyEnabled(app));
             o.put("uid", lastMatch(log, "当前登录 uid = (\\d+)"));
             o.put("lastSign", parseLastJson(log, "sns.sign RESP = "));
             o.put("lastClaim", parseLastJson(log, "领取 RESP = "));
@@ -84,9 +85,17 @@ public final class WebBridge {
     }
 
     @JavascriptInterface
+    public void setSimplifyEnabled(boolean enabled) {
+        LogStore.setSimplifyEnabled(app, enabled);
+        WakeSender.sendSimplify(app, enabled);
+        LogStore.append(app, "[ui] 简洁模式：" + (enabled ? "开" : "关")
+                + "（已通知支付宝，部分界面需重启支付宝生效）");
+    }
+
+    @JavascriptInterface
     public void reschedule() {
-        AppAlarm.reschedule(app);
-        LogStore.append(app, "[ui] 已重排 App 侧闹钟");
+        AppAlarm.cancelAll(app);
+        LogStore.append(app, "[ui] 定时任务已删除，已清理旧闹钟");
     }
 
     @JavascriptInterface

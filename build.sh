@@ -12,7 +12,7 @@ mkdir -p "$OUT/gen" "$OUT/classes" "$OUT/dex"
   --manifest "$SRC/AndroidManifest.xml" \
   --java "$OUT/gen" \
   --min-sdk-version 26 --target-sdk-version 34 \
-  --version-code 4 --version-name 1.3 \
+  --version-code 20 --version-name 2.0 \
   -A "$SRC/assets" \
   "$OUT/res.zip"
 find "$OUT/gen" -name '*.java' > "$OUT/sources.txt"
@@ -45,6 +45,6 @@ fi
 "$SYSBT/apksigner" sign --ks "$KS" --ks-pass "pass:$TOKCLAIM_KS_PASS" \
   --ks-key-alias "$KS_ALIAS" --key-pass "pass:$TOKCLAIM_KS_PASS" \
   --v1-signing-enabled true --v2-signing-enabled true --v3-signing-enabled true \
-  --out "$OUT/TokClaimLSP-1.3.apk" "$OUT/aligned.apk"
-"$SYSBT/apksigner" verify --print-certs "$OUT/TokClaimLSP-1.3.apk" | head -5
-ls -lh "$OUT/TokClaimLSP-1.3.apk"
+  --out "$OUT/TokClaimLSP-2.0.apk" "$OUT/aligned.apk"
+"$SYSBT/apksigner" verify --print-certs "$OUT/TokClaimLSP-2.0.apk" | head -5
+ls -lh "$OUT/TokClaimLSP-2.0.apk"

@@ -20,9 +20,8 @@ public class LogReceiver extends BroadcastReceiver {
             }
             LogStore.append(context, line);
             LogStore.setLastHook(context, System.currentTimeMillis());
-            // 即使模块 App 没被手动打开，只要 Hook 在支付宝主进程里打过一次日志，
-            // 就顺手把 01:00 / 07:00 的闹钟排上。
-            AppAlarm.reschedule(context);
+            // 定时任务已删除：收到日志时顺手清理旧版本可能残留的闹钟。
+            AppAlarm.cancelAll(context);
         } catch (Throwable ignored) {
         }
     }

@@ -21,6 +21,11 @@ public class XposedEntry implements IXposedHookLoadPackage {
             XposedBridge.log("TokClaimLSP speed load: " + t);
         }
         try {
+            SimplifyMode.installAtLoad(lpparam);
+        } catch (Throwable t) {
+            XposedBridge.log("TokClaimLSP simplify load: " + t);
+        }
+        try {
             XposedHelpers.findAndHookMethod(Application.class, "attach", Context.class,
                     new XC_MethodHook() {
                         @Override

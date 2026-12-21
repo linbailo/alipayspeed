@@ -386,6 +386,12 @@ select.inp{appearance:none;background-image:linear-gradient(45deg,transparent 50
           <span>开启后加载嵌入的支付宝极速模式 Hook；关闭后不加载。修改后重启支付宝生效。</span></div>
         <div class="toggle" id="speedToggle"></div>
       </div>
+      <div class="switch">
+        <div class="txt"><b>简洁模式</b>
+          <span>默认开启。开启：底部只保留首页/我的，关闭 AI 入口、视频页、我的页管理；关闭：恢复修改。</span></div>
+        <div class="toggle" id="simplifyToggle"></div>
+      </div>
+      <div class="hint" style="margin-top:8px">默认开启。切换后建议强停支付宝重启：Tab 裁剪/恢复和视频页管理在下次启动时完全生效；我的页开关按查询结果刷新。</div>
     </div>
 
     <div class="sec-title" style="display:none">定时与唤醒</div>
@@ -399,7 +405,7 @@ select.inp{appearance:none;background-image:linear-gradient(45deg,transparent 50
       </div>
       <button class="btn sm full" id="btnBattery" style="margin-top:9px">电池优化设置</button>
       <div class="hint" style="margin-top:10px">
-        App 侧闹钟只负责在 01:00 / 07:00 唤醒支付宝主进程；支付宝进程内的模块心跳每 60 秒检查一次，启动时补签，失败按 1/3/10/30/60 分钟退避，重试窗口 1 小时。领取网络仍在支付宝 UID；若夜间深度 Doze 下超时，可在“电池优化设置”里把支付宝设为不优化。
+        定时任务已删除。现在打开支付宝主进程或回到首页时自动尝试领取一次；切换支付宝账号时再尝试一次；同账号当天成功（00104063/00104058 等）后跳过，失败则下次打开/换号继续。
       </div>
     </div>
 
@@ -567,6 +573,8 @@ function renderState(){
   $("modVer").textContent = ST.version || "—";
   const st = $("speedToggle");
   if (st) st.className = "toggle" + (ST.speedEnabled ? " on" : "");
+  const sp = $("simplifyToggle");
+  if (sp) sp.className = "toggle" + (ST.simplifyEnabled ? " on" : "");
   stateLoaded = true;
 }
 function refresh(){
@@ -610,6 +618,13 @@ function bind(){
     const next = !ST.speedEnabled;
     API.setSpeedEnabled(next);
     toast("极速模式：" + (next ? "开" : "关") + "，重启支付宝后生效");
+    setTimeout(refresh, 600);
+  });
+  $("simplifyToggle").addEventListener("click", ()=>{
+    if (!API) return;
+    const next = !ST.simplifyEnabled;
+    API.setSimplifyEnabled(next);
+    toast("简洁模式：" + (next ? "开" : "关") + "，重启支付宝后完整生效");
     setTimeout(refresh, 600);
   });
   $("btnLogRefresh").addEventListener("click", refresh);
